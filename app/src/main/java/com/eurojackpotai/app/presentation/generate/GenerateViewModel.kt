@@ -65,7 +65,8 @@ class GenerateViewModel(
                     mode = mode,
                     statistics = cachedStatistics,
                     count = count,
-                    hotColdIntensity = intensity
+                    hotColdIntensity = intensity,
+                    avoidPopularIntensity = intensity
                 )
             }
             _uiState.update { it.copy(isGenerating = false, combinations = combinations) }

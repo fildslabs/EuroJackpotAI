@@ -21,7 +21,8 @@ import kotlin.random.Random
  *
  * [hotColdIntensity] is a user-adjustable multiplier (see [WeightIntensity]) applied
  * only to the Hot / Cold / Hot+Cold statistical bias — it lets the user dial that bias
- * up or down without changing anything about how any other mode works.
+ * up or down without changing anything about how any other mode works. [avoidPopularIntensity]
+ * is the same kind of knob for [GenerationMode.AVOID_POPULAR] — see [avoidPopularPick].
  */
 class GenerateNumbersUseCase {
 
@@ -30,7 +31,8 @@ class GenerateNumbersUseCase {
         statistics: LotteryStatistics?,
         count: Int = 1,
         random: Random = Random.Default,
-        hotColdIntensity: WeightIntensity = WeightIntensity.NORMAL
+        hotColdIntensity: WeightIntensity = WeightIntensity.NORMAL,
+        avoidPopularIntensity: WeightIntensity = WeightIntensity.NORMAL
     ): List<GeneratedCombination> {
         require(mode.isAvailable) { "$mode is not implemented yet" }
 
@@ -42,14 +44,15 @@ class GenerateNumbersUseCase {
             return SmartCoverageGenerator.generate(count = count, statistics = statistics, random = random)
         }
 
-        return List(count) { generateOne(mode, statistics, random, hotColdIntensity) }
+        return List(count) { generateOne(mode, statistics, random, hotColdIntensity, avoidPopularIntensity) }
     }
 
     private fun generateOne(
         mode: GenerationMode,
         statistics: LotteryStatistics?,
         random: Random,
-        hotColdIntensity: WeightIntensity
+        hotColdIntensity: WeightIntensity,
+        avoidPopularIntensity: WeightIntensity
     ): GeneratedCombination {
         val (main, euro) = when (mode) {
             GenerationMode.RANDOM -> randomPick(random)
@@ -59,7 +62,7 @@ class GenerateNumbersUseCase {
             GenerationMode.HOT_COLD -> hotColdPick(statistics, random, hotColdIntensity)
             GenerationMode.STATISTICAL_MIX -> weightedPick(statistics, random, ::statisticalWeight)
             GenerationMode.AI_MIX -> aiMixPick(statistics, random)
-            GenerationMode.AVOID_POPULAR -> avoidPopularPick(random)
+            GenerationMode.AVOID_POPULAR -> avoidPopularPick(random, avoidPopularIntensity)
             GenerationMode.SMART_COVERAGE ->
                 error("Smart Coverage is generated as a batch by SmartCoverageGenerator, not per-combination")
         }
@@ -151,19 +154,35 @@ class GenerateNumbersUseCase {
      * still reads as a hand-picked, popular combination (all-calendar-day, or a simple
      * arithmetic sequence).
      *
-     * Euro numbers (1-12) are left plain random: that whole range can represent a birth
-     * month, so there's no "safe", less-popular sub-range to favor there the way there
-     * is for main numbers.
+     * [intensity] (see [WeightIntensity]) controls how hard this leans away from
+     * calendar-day numbers, the same way it controls the Hot/Cold statistical bias
+     * elsewhere in this file — [WeightIntensity.NORMAL] reproduces the original fixed
+     * behavior exactly (weight 2.5 for numbers above 31, at least 2 of the 5 main
+     * numbers required above 31):
+     * - [WeightIntensity.WEAK] softens the 32-50 bias (weight 1.75) but keeps the same
+     *   "at least 2 above 31" requirement, so it still always finds a match quickly.
+     * - [WeightIntensity.STRONG] both sharpens the bias (weight 4.0) *and* raises the
+     *   requirement to "at least 3 of the 5 main numbers above 31" — a majority of the
+     *   set outside the calendar-day range, which further cuts the chance of overlapping
+     *   with someone else's birthday-based pick. A 20,000-trial simulation of this
+     *   combination still resolves within the existing [maxAttempts] cap in under 2
+     *   rejection-sampling attempts on average (max observed: 15) — see the
+     *   verification notes in claude/project-status.md.
+     *
+     * Euro numbers (1-12) are left plain random regardless of [intensity]: that whole
+     * range can represent a birth month, so there's no "safe", less-popular sub-range to
+     * favor there the way there is for main numbers.
      *
      * This is independent of [LotteryStatistics] — draw history describes what the
      * lottery has drawn, not what other players pick — and, like every mode here, it
-     * never changes any combination's actual odds of winning. It can only affect how
-     * likely you are to split a jackpot with someone who picked the same "intuitive"
-     * numbers (see avoid_popular_disclaimer in strings.xml).
+     * never changes any combination's actual odds of winning, at any intensity. It can
+     * only affect how likely you are to split a jackpot with someone who picked the
+     * same "intuitive" numbers (see avoid_popular_disclaimer in strings.xml).
      */
-    private fun avoidPopularPick(random: Random): Pair<List<Int>, List<Int>> {
+    private fun avoidPopularPick(random: Random, intensity: WeightIntensity): Pair<List<Int>, List<Int>> {
         val mainPool = LotteryRules.MAIN_NUMBER_RANGE.toList()
-        val mainWeights = mainPool.map(::birthdayAvoidanceWeight)
+        val mainWeights = mainPool.map { birthdayAvoidanceWeight(it, intensity) }
+        val requiredAboveCalendarDayCount = minAboveCalendarDayCount(intensity)
 
         val maxAttempts = 40
         var main = emptyList<Int>()
@@ -174,7 +193,7 @@ class GenerateNumbersUseCase {
                 count = LotteryRules.MAIN_NUMBERS_COUNT,
                 random = random
             ).sorted()
-            if (CombinationHeuristics.isUnlikelyPopularPick(main)) break
+            if (CombinationHeuristics.isUnlikelyPopularPick(main, requiredAboveCalendarDayCount)) break
         }
         // If every attempt above failed (only possible with a pathologically narrow
         // range), `main` still holds the last weighted attempt — a valid combination,
@@ -182,6 +201,14 @@ class GenerateNumbersUseCase {
 
         val euro = randomDistinct(random, LotteryRules.EURO_NUMBER_RANGE, LotteryRules.EURO_NUMBERS_COUNT)
         return main to euro
+    }
+
+    /** At [WeightIntensity.STRONG], require a majority (3 of 5) of the main numbers to
+     * be outside the calendar-day range instead of just [CombinationHeuristics]'s
+     * default of 2 — see [avoidPopularPick]. */
+    private fun minAboveCalendarDayCount(intensity: WeightIntensity): Int = when (intensity) {
+        WeightIntensity.STRONG -> CombinationHeuristics.DEFAULT_MIN_ABOVE_CALENDAR_DAY_COUNT + 1
+        else -> CombinationHeuristics.DEFAULT_MIN_ABOVE_CALENDAR_DAY_COUNT
     }
 
     /**
@@ -269,10 +296,14 @@ class GenerateNumbersUseCase {
 
     /**
      * Numbers above 31 can't be a day-of-month, so they're favored here for
-     * [avoidPopularPick] — see that function's doc for why. Still strictly positive for
-     * every number, same as every other weight function in this file.
+     * [avoidPopularPick] — see that function's doc for why. [intensity] scales only the
+     * bias term (never the fixed `1.0` baseline for numbers 1-31), the same pattern as
+     * [hotWeight]/[coldWeight]: [WeightIntensity.NORMAL] reproduces the original fixed
+     * weight of 2.5 exactly. Still strictly positive for every number, same as every
+     * other weight function in this file.
      */
-    private fun birthdayAvoidanceWeight(number: Int): Double = if (number > 31) 2.5 else 1.0
+    private fun birthdayAvoidanceWeight(number: Int, intensity: WeightIntensity): Double =
+        if (number > 31) 1.0 + 1.5 * intensity.multiplier else 1.0
 
     // ---- Helpers --------------------------------------------------------
 

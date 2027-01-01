@@ -4,6 +4,7 @@ import com.eurojackpotai.app.domain.model.GenerationMode
 import com.eurojackpotai.app.domain.model.LotteryRules
 import com.eurojackpotai.app.domain.model.LotteryStatistics
 import com.eurojackpotai.app.domain.model.NumberFrequency
+import com.eurojackpotai.app.domain.model.WeightIntensity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,5 +114,58 @@ class LotteryNumberGeneratorTest {
 
         val withoutStats = useCase(mode = GenerationMode.RANDOM, statistics = null, count = 1).single()
         assertTrue(withoutStats.explanations.isEmpty())
+    }
+
+    @Test
+    fun `avoid popular mode at normal intensity requires at least 2 of 5 main numbers above 31`() {
+        repeat(50) {
+            val combination = useCase(
+                mode = GenerationMode.AVOID_POPULAR,
+                statistics = null,
+                count = 1,
+                random = Random(it),
+                avoidPopularIntensity = WeightIntensity.NORMAL
+            ).single()
+            val aboveCalendarDay = combination.mainNumbers.count { it > 31 }
+            assertTrue(
+                "expected >=2 main numbers above 31 at NORMAL, got $aboveCalendarDay for ${combination.mainNumbers}",
+                aboveCalendarDay >= 2
+            )
+        }
+    }
+
+    @Test
+    fun `avoid popular mode at strong intensity requires a majority of main numbers above 31`() {
+        repeat(50) {
+            val combination = useCase(
+                mode = GenerationMode.AVOID_POPULAR,
+                statistics = null,
+                count = 1,
+                random = Random(it),
+                avoidPopularIntensity = WeightIntensity.STRONG
+            ).single()
+            val aboveCalendarDay = combination.mainNumbers.count { it > 31 }
+            assertTrue(
+                "expected >=3 main numbers above 31 at STRONG, got $aboveCalendarDay for ${combination.mainNumbers}",
+                aboveCalendarDay >= 3
+            )
+        }
+    }
+
+    @Test
+    fun `avoid popular mode never touches euro numbers regardless of intensity`() {
+        WeightIntensity.entries.forEach { intensity ->
+            repeat(10) {
+                val combination = useCase(
+                    mode = GenerationMode.AVOID_POPULAR,
+                    statistics = null,
+                    count = 1,
+                    random = Random(it),
+                    avoidPopularIntensity = intensity
+                ).single()
+                assertEquals(LotteryRules.EURO_NUMBERS_COUNT, combination.euroNumbers.size)
+                assertTrue(combination.euroNumbers.all { n -> n in LotteryRules.EURO_NUMBER_RANGE })
+            }
+        }
     }
 }

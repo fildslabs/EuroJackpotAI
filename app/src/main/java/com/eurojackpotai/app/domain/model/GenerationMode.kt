@@ -21,9 +21,9 @@ package com.eurojackpotai.app.domain.model
  * [com.eurojackpotai.app.domain.usecase.GenerateNumbersUseCase.avoidPopularPick]. Like
  * every other mode, it does not change any combination's odds of winning; it only
  * affects how likely a jackpot win is to be split with another player who picked the
- * same "intuitive" numbers (see avoid_popular_disclaimer in strings.xml). Hot, Cold and
- * Hot+Cold additionally take a user-adjustable [WeightIntensity] that scales how
- * strongly their statistical bias is applied.
+ * same "intuitive" numbers (see avoid_popular_disclaimer in strings.xml). Hot, Cold,
+ * Hot+Cold and Avoid Popular Picks additionally take a user-adjustable [WeightIntensity]
+ * that scales how strongly their respective bias is applied.
  */
 enum class GenerationMode(val isAvailable: Boolean) {
     RANDOM(isAvailable = true),

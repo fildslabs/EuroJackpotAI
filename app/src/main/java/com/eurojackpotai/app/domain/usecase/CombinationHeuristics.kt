@@ -19,7 +19,7 @@ object CombinationHeuristics {
     private const val MAX_SUM = 190 // theoretical range for 5 distinct numbers in 1..50 is 15..240
     private const val MIN_BUCKETS_HIT = 3
     private const val MAX_CONSECUTIVE_RUN = 2
-    private const val MIN_ABOVE_CALENDAR_DAY_COUNT = 2 // see isUnlikelyPopularPick
+    const val DEFAULT_MIN_ABOVE_CALENDAR_DAY_COUNT = 2 // see isUnlikelyPopularPick
 
     fun isWellFormedMainSet(sortedMain: List<Int>): Boolean {
         val oddCount = sortedMain.count { it % 2 != 0 }
@@ -42,9 +42,14 @@ object CombinationHeuristics {
      * that function already favors numbers above 31. Two extra conditions beyond
      * [isWellFormedMainSet]:
      *
-     * 1. At least [MIN_ABOVE_CALENDAR_DAY_COUNT] numbers must be above 31 — a set drawn
+     * 1. At least [minAboveCalendarDayCount] numbers must be above 31 — a set drawn
      *    entirely from 1-31 reads exactly like a set of birthdays/anniversaries, which is
-     *    the single most common way players hand-pick numbers.
+     *    the single most common way players hand-pick numbers. [minAboveCalendarDayCount]
+     *    defaults to [DEFAULT_MIN_ABOVE_CALENDAR_DAY_COUNT] (the original fixed
+     *    threshold); [GenerateNumbersUseCase.avoidPopularPick] raises it for stronger
+     *    [com.eurojackpotai.app.domain.model.WeightIntensity] settings, so "Strong"
+     *    requires a majority of the set (3 of 5) to be outside the calendar-day range
+     *    instead of just 2.
      * 2. The set can't be a perfect arithmetic sequence (5, 10, 15, 20, 25) — a simple,
      *    memorable pattern many players choose on purpose.
      *
@@ -52,9 +57,12 @@ object CombinationHeuristics {
      * odds of winning — it only changes which equally-likely combinations get suggested
      * (see avoid_popular_disclaimer in strings.xml).
      */
-    fun isUnlikelyPopularPick(sortedMain: List<Int>): Boolean {
+    fun isUnlikelyPopularPick(
+        sortedMain: List<Int>,
+        minAboveCalendarDayCount: Int = DEFAULT_MIN_ABOVE_CALENDAR_DAY_COUNT
+    ): Boolean {
         if (!isWellFormedMainSet(sortedMain)) return false
-        if (sortedMain.count { it > 31 } < MIN_ABOVE_CALENDAR_DAY_COUNT) return false
+        if (sortedMain.count { it > 31 } < minAboveCalendarDayCount) return false
         if (isArithmeticSequence(sortedMain)) return false
         return true
     }

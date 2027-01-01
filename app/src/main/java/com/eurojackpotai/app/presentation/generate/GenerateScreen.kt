@@ -208,12 +208,17 @@ fun GenerateScreen() {
     }
 }
 
-/** Hot / Cold / Hot+Cold are the only modes whose statistical bias strength the user
- * can tune — every other mode either ignores draw history or (Statistical Mix, AI Mix)
- * combines it with other signals in a way a single intensity knob wouldn't cleanly
- * describe. */
+/** Hot / Cold / Hot+Cold / Avoid Popular Picks are the only modes whose bias strength
+ * the user can tune — every other mode either ignores draw history or (Statistical Mix,
+ * AI Mix) combines it with other signals in a way a single intensity knob wouldn't
+ * cleanly describe. For Avoid Popular Picks this is the same chip row and
+ * [com.eurojackpotai.app.domain.model.WeightIntensity] value as Hot/Cold/Hot+Cold, just
+ * read by [GenerateNumbersUseCase] as how hard to lean away from calendar-day numbers
+ * instead of how hard to lean toward historical frequency — see
+ * [com.eurojackpotai.app.domain.usecase.GenerateNumbersUseCase.avoidPopularPick]. */
 private fun isIntensityAdjustable(mode: GenerationMode): Boolean =
-    mode == GenerationMode.HOT || mode == GenerationMode.COLD || mode == GenerationMode.HOT_COLD
+    mode == GenerationMode.HOT || mode == GenerationMode.COLD || mode == GenerationMode.HOT_COLD ||
+        mode == GenerationMode.AVOID_POPULAR
 
 private fun intensityLabelRes(intensity: WeightIntensity): Int = when (intensity) {
     WeightIntensity.WEAK -> R.string.intensity_weak

@@ -1,9 +1,17 @@
 name: Build Debug APK
 
 # GitHub에 push할 때마다(main 브랜치) 자동으로 디버그 APK를 빌드합니다.
-# Actions 탭 > 이 워크플로 실행 결과 > Artifacts 에서 "EuroJackpotAI-debug-apk"를
-# 다운로드하면 됩니다 (zip 안에 .apk 파일이 들어있음). 수동으로 돌리고 싶으면
-# Actions 탭에서 "Run workflow" 버튼(workflow_dispatch)을 누르면 됩니다.
+# 빌드된 APK는 두 군데에서 받을 수 있습니다:
+#   1) Actions 탭 > 이 워크플로 실행 결과 > Artifacts 의 "EuroJackpotAI-debug-apk"
+#      (zip으로 감싸져 있음 — 실행 이력별로 보관되는 버전, 압축 해제 필요)
+#   2) 저장소 Releases 탭의 "디버그 빌드 (최신)"(태그: debug-latest) 릴리스에 첨부된
+#      EuroJackpotAI-debug.apk (zip 아님, 매번 같은 릴리스를 덮어씀 — 휴대폰 브라우저로
+#      이 릴리스 페이지를 열고 파일명만 탭하면 압축 해제 없이 바로 설치 가능한 .apk가
+#      받아짐)
+# 수동으로 돌리고 싶으면 Actions 탭에서 "Run workflow" 버튼(workflow_dispatch)을 누르면 됩니다.
+# 휴대폰만으로도: 모바일 브라우저로 github.com 접속 > Actions 탭 > Run workflow > 완료되면
+# Releases 탭에서 APK 다운로드, 이렇게 끝까지 가능합니다 (공식 GitHub 앱은 아직 Actions
+# 아티팩트를 앱 안에서 바로 다운로드하지 못해서, Releases 쪽 고정 링크를 쓰는 편이 더 편합니다).
 #
 # 디버그 APK는 AGP가 자동 생성하는 디버그 키로 서명되므로 별도 서명 키 설정이
 # 필요 없습니다 — 테스트/설치용으로 충분합니다. Play 스토어 배포용 서명된
@@ -13,6 +21,9 @@ on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-debug-apk:
@@ -58,3 +69,30 @@ jobs:
           name: EuroJackpotAI-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Releases 쪽에 zip 없이 바로 받을 수 있는 .apk를 올리기 위해, 실제 생성된 파일명이
+      # 무엇이든(예: app-debug.apk) 알아보기 쉬운 고정 파일명으로 복사해둡니다.
+      - name: Rename APK for release asset
+        run: |
+          apk_path=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          cp "$apk_path" app/build/outputs/apk/debug/EuroJackpotAI-debug.apk
+
+      # 매번 같은 태그(debug-latest)를 재사용해서 이전 APK를 덮어쓰므로, 릴리스가 계속
+      # 쌓이지 않고 항상 "최신 디버그 빌드" 하나만 유지됩니다. 휴대폰 브라우저로 이
+      # 릴리스 페이지를 열고 EuroJackpotAI-debug.apk 링크만 탭하면 압축 해제 없이 바로
+      # 설치 가능한 APK가 받아집니다.
+      - name: Publish as "debug-latest" release (direct, unzipped APK download)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: debug-latest
+          name: 디버그 빌드 (최신)
+          prerelease: true
+          overwrite_files: true
+          body: |
+            자동 빌드된 최신 디버그 APK입니다. main에 push되거나 수동 실행(workflow_dispatch)될
+            때마다 이 릴리스의 APK가 덮어써집니다.
+
+            커밋: ${{ github.sha }}
+
+            설치 전 휴대폰 설정에서 "출처를 알 수 없는 앱 설치"를 허용해야 할 수 있습니다.
+          files: app/build/outputs/apk/debug/EuroJackpotAI-debug.apk
